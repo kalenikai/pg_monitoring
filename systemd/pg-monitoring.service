@@ -1,0 +1,9 @@
+[Unit]
+Description=Run PostgreSQL monitoring script
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/pg_monitoring/pg_monitoring.env
+ExecStart=/usr/local/bin/pg_monitoring.sh
