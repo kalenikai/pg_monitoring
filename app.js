@@ -165,7 +165,9 @@ function getTotals(flattened, explain) {
     ...flattened.map(({ node }) => numberOrZero(node["Actual Total Time"]) * numberOrOne(node["Actual Loops"]))
   );
   const maxCost = Math.max(...flattened.map(({ node }) => numberOrZero(node["Total Cost"])));
-  const totalBuffers = flattened.reduce((sum, { node }) => sum + bufferReads(node) + bufferHits(node), 0);
+  const totalBuffers = flattened.reduce((sum, { node }) => {
+    return sum + bufferHits(node) + bufferReads(node) + bufferWrites(node);
+  }, 0);
 
   return {
     maxActualTime,
@@ -387,21 +389,35 @@ function costRange(node) {
 function bufferSummary(node) {
   const hits = bufferHits(node);
   const reads = bufferReads(node);
-  const dirtied = numberOrZero(node["Shared Dirtied Blocks"]) + numberOrZero(node["Temp Written Blocks"]);
+  const writes = bufferWrites(node);
 
-  if (hits + reads + dirtied === 0) {
+  if (hits + reads + writes === 0) {
     return "n/a";
   }
 
-  return `hit ${formatNumber(hits)}, read ${formatNumber(reads)}${dirtied ? `, write ${formatNumber(dirtied)}` : ""}`;
+  return `hit ${formatNumber(hits)}, read ${formatNumber(reads)}${writes ? `, write ${formatNumber(writes)}` : ""}`;
 }
 
 function bufferHits(node) {
-  return numberOrZero(node["Shared Hit Blocks"]) + numberOrZero(node["Local Hit Blocks"]) + numberOrZero(node["Temp Read Blocks"]);
+  return numberOrZero(node["Shared Hit Blocks"]) + numberOrZero(node["Local Hit Blocks"]);
 }
 
 function bufferReads(node) {
-  return numberOrZero(node["Shared Read Blocks"]) + numberOrZero(node["Local Read Blocks"]);
+  return (
+    numberOrZero(node["Shared Read Blocks"]) +
+    numberOrZero(node["Local Read Blocks"]) +
+    numberOrZero(node["Temp Read Blocks"])
+  );
+}
+
+function bufferWrites(node) {
+  return (
+    numberOrZero(node["Shared Dirtied Blocks"]) +
+    numberOrZero(node["Shared Written Blocks"]) +
+    numberOrZero(node["Local Dirtied Blocks"]) +
+    numberOrZero(node["Local Written Blocks"]) +
+    numberOrZero(node["Temp Written Blocks"])
+  );
 }
 
 function badgeClass(node) {
