@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>PostgreSQL Execution Plan Visualizer</title>
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <header class="hero">
+      <div>
+        <p class="eyebrow">PostgreSQL EXPLAIN JSON</p>
+        <h1>Execution Plan Visualizer</h1>
+        <p class="lede">
+          Paste output from <code>EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)</code>
+          to inspect the query plan tree, timing, row estimates, costs, and buffer usage.
+        </p>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="panel input-panel" aria-labelledby="input-title">
+        <div class="panel-header">
+          <div>
+            <h2 id="input-title">Plan input</h2>
+            <p>Use JSON output from PostgreSQL, pgAdmin, DBeaver, psql, or another client.</p>
+          </div>
+          <div class="actions">
+            <button type="button" id="load-sample">Load sample</button>
+            <button type="button" id="clear-input" class="secondary">Clear</button>
+          </div>
+        </div>
+
+        <label for="plan-input" class="sr-only">Execution plan JSON</label>
+        <textarea
+          id="plan-input"
+          spellcheck="false"
+          placeholder='Paste JSON output here, for example: [{"Plan": {"Node Type": "Seq Scan", ...}}]'
+        ></textarea>
+
+        <div class="input-footer">
+          <button type="button" id="visualize">Visualize plan</button>
+          <p id="status" role="status" aria-live="polite"></p>
+        </div>
+      </section>
+
+      <section class="panel results-panel" aria-labelledby="summary-title">
+        <h2 id="summary-title">Summary</h2>
+        <div id="summary" class="summary-grid empty">
+          <p>Paste a plan and click <strong>Visualize plan</strong>.</p>
+        </div>
+      </section>
+
+      <section class="panel tree-panel" aria-labelledby="tree-title">
+        <div class="panel-header">
+          <div>
+            <h2 id="tree-title">Plan tree</h2>
+            <p>Node width and color intensity are based on actual total time when available.</p>
+          </div>
+        </div>
+        <div id="plan-tree" class="plan-tree empty">
+          <p>No plan rendered yet.</p>
+        </div>
+      </section>
+
+      <section class="panel details-panel" aria-labelledby="details-title">
+        <h2 id="details-title">Node details</h2>
+        <div id="details" class="details empty">
+          <p>Select a node to inspect all available fields.</p>
+        </div>
+      </section>
+    </main>
+
+    <script src="app.js"></script>
+  </body>
+</html>
