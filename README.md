@@ -52,12 +52,13 @@ Statement-level metrics require the `pg_stat_statements` extension. Enable it in
 PostgreSQL before running the optional script:
 
 ```sql
-ALTER SYSTEM SET shared_preload_libraries = 'pg_stat_statements';
+SHOW shared_preload_libraries;
+ALTER SYSTEM SET shared_preload_libraries = 'existing_libraries,pg_stat_statements';
 ```
 
-If `shared_preload_libraries` already contains other libraries, preserve them
-when adding `pg_stat_statements`. Restart PostgreSQL after changing this setting,
-then run:
+Replace `existing_libraries` with any libraries already configured, or use only
+`pg_stat_statements` when the setting is empty. Restart PostgreSQL after
+changing this setting, then run:
 
 ```bash
 psql -d your_database -f sql/pg_stat_statements_metrics.sql
