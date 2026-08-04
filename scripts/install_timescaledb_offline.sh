@@ -5,7 +5,8 @@
 # Usage:
 #   sudo ./install_timescaledb_offline.sh [--pg 16|17|18] [--dir /path/to/offline-packages]
 #
-# The script auto-detects Ubuntu/Debian (.deb) or RHEL/Rocky/Alma 9 (.rpm).
+# Primary target: Ubuntu 22.04 / 24.04. Also supports Debian bookworm and EL9
+# if matching packages are present in the bundle.
 set -euo pipefail
 
 PG_MAJOR="${PG_MAJOR:-16}"
@@ -14,6 +15,9 @@ BUNDLE_DIR=""
 usage() {
   cat <<'EOF'
 Usage: sudo install_timescaledb_offline.sh [options]
+
+Install TimescaleDB from offline packages on an isolated Ubuntu host
+(22.04 jammy or 24.04 noble).
 
 Options:
   --pg N          PostgreSQL major version (16, 17, or 18). Default: 16

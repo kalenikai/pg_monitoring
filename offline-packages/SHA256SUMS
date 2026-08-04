@@ -1,17 +1,3 @@
-ecfbfa76a3058c2c8393ee3466ae6fb66c38ba4db045a6fd257660baec82a3ae  ./debian-bookworm/timescaledb-2-loader-postgresql-16_2.29.1~debian12-1614_amd64.deb
-350b569dd925ec28ddb2810053fcc4982983075d009c0452eda924def677c2f2  ./debian-bookworm/timescaledb-2-loader-postgresql-17_2.29.1~debian12-1710_amd64.deb
-efa122a19a548679e86a9159a553fb6177a73670296d62dee2532e23fa4937be  ./debian-bookworm/timescaledb-2-loader-postgresql-18_2.29.1~debian12-1804_amd64.deb
-0500d424c280aafe05c67228dca09a9ff1fbdf074e09d5875ed9dea242a6827c  ./debian-bookworm/timescaledb-2-postgresql-16_2.29.1~debian12-1614_amd64.deb
-1ac1fdd111a43b2c7ac5bdd2e0385968389cc0b8a291dbe7c0092466361f8c8f  ./debian-bookworm/timescaledb-2-postgresql-17_2.29.1~debian12-1710_amd64.deb
-8014a266432af7f9c11ab7f04d3437dfc95e0c1272a807e096d7e6674e834a6b  ./debian-bookworm/timescaledb-2-postgresql-18_2.29.1~debian12-1804_amd64.deb
-d566e809ba528c68eb866e5492462044b4b61f878d9fdfa864b20a2ba0193346  ./debian-bookworm/timescaledb-tools_0.19.0~debian12_amd64.deb
-01d5307925bdbd05eed4c395f479a04b83af1619acc266a0397a4bf061bff1db  ./el9/timescaledb-2-loader-postgresql-16-2.29.1-0.el9.x86_64.rpm
-b929c12d04104314cc3ba091503608886798b8b38430a7e3206559f3e2028d2c  ./el9/timescaledb-2-loader-postgresql-17-2.29.1-0.el9.x86_64.rpm
-e579fa4c3e7e36e040b94c6d1f2370f2863555ab43e2a0568874febb03aafd30  ./el9/timescaledb-2-loader-postgresql-18-2.29.1-0.el9.x86_64.rpm
-407b2bfa4775920d738a276eacc21690e0573df8c0e686d2af809ee4d412fc6c  ./el9/timescaledb-2-postgresql-16-2.29.1-0.el9.x86_64.rpm
-2b1dd405d26c313e77f92fdc2931cc654d988889b3ece0a1d96c1b152f040470  ./el9/timescaledb-2-postgresql-17-2.29.1-0.el9.x86_64.rpm
-d5d08a40cd239b22763de3638472030c3bddf7a1f6b2025e2f5d9e7dc26fb978  ./el9/timescaledb-2-postgresql-18-2.29.1-0.el9.x86_64.rpm
-1047add552e3222d0e7cf71c77ac7431f79ac4ef7d103a21cb3a65e41d6639f2  ./el9/timescaledb-tools-0.19.0-0.el9.x86_64.rpm
 eb53bd3dc31e06fbf1ed769139f12b1fffaf1958a96c9b4f9727c19aada83321  ./keys/timescaledb-packagecloud.gpg
 d558341909e97bc86efed8b76a5bfeb92bc0319564171ef5619cd35313840b42  ./ubuntu-jammy/timescaledb-2-loader-postgresql-16_2.29.1~ubuntu22.04-1614_amd64.deb
 5358c0357eba0a62acd9e742f85407710e3ef908838a784d181d6efd6f660775  ./ubuntu-jammy/timescaledb-2-loader-postgresql-17_2.29.1~ubuntu22.04-1710_amd64.deb

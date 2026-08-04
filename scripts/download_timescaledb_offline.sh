@@ -10,8 +10,8 @@ TS_VERSION="${TS_VERSION:-2.29.1}"
 TOOLS_VERSION="${TOOLS_VERSION:-0.19.0}"
 # Space-separated PostgreSQL major versions to fetch
 PG_VERSIONS="${PG_VERSIONS:-16 17 18}"
-# Distros: ubuntu-jammy ubuntu-noble debian-bookworm el9
-DISTROS="${DISTROS:-ubuntu-jammy ubuntu-noble debian-bookworm el9}"
+# Distros: ubuntu-jammy ubuntu-noble (also: debian-bookworm el9)
+DISTROS="${DISTROS:-ubuntu-jammy ubuntu-noble}"
 ARCH="${ARCH:-amd64}" # amd64 for deb; el uses x86_64
 
 mkdir -p "${OUT_DIR}"
