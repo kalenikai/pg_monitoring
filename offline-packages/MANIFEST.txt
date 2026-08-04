@@ -1,0 +1,40 @@
+TimescaleDB offline package bundle
+Generated: 2026-08-04T19:41:55Z
+TimescaleDB version: 2.29.1
+timescaledb-tools version: 0.19.0
+PostgreSQL majors: 16 17 18
+Distros: ubuntu-jammy ubuntu-noble debian-bookworm el9
+Architecture: amd64 (el9 uses x86_64)
+Verify: (cd offline-packages && sha256sum -c SHA256SUMS)
+
+Files:
+debian-bookworm/timescaledb-2-loader-postgresql-16_2.29.1~debian12-1614_amd64.deb	179860
+debian-bookworm/timescaledb-2-loader-postgresql-17_2.29.1~debian12-1710_amd64.deb	185888
+debian-bookworm/timescaledb-2-loader-postgresql-18_2.29.1~debian12-1804_amd64.deb	187828
+debian-bookworm/timescaledb-2-postgresql-16_2.29.1~debian12-1614_amd64.deb	83347788
+debian-bookworm/timescaledb-2-postgresql-17_2.29.1~debian12-1710_amd64.deb	73309516
+debian-bookworm/timescaledb-2-postgresql-18_2.29.1~debian12-1804_amd64.deb	47054260
+debian-bookworm/timescaledb-tools_0.19.0~debian12_amd64.deb	3014932
+el9/timescaledb-2-loader-postgresql-16-2.29.1-0.el9.x86_64.rpm	26962
+el9/timescaledb-2-loader-postgresql-17-2.29.1-0.el9.x86_64.rpm	26799
+el9/timescaledb-2-loader-postgresql-18-2.29.1-0.el9.x86_64.rpm	26662
+el9/timescaledb-2-postgresql-16-2.29.1-0.el9.x86_64.rpm	743008
+el9/timescaledb-2-postgresql-17-2.29.1-0.el9.x86_64.rpm	742897
+el9/timescaledb-2-postgresql-18-2.29.1-0.el9.x86_64.rpm	743669
+el9/timescaledb-tools-0.19.0-0.el9.x86_64.rpm	3398058
+keys/timescaledb-packagecloud.gpg	4008
+SHA256SUMS	4002
+ubuntu-jammy/timescaledb-2-loader-postgresql-16_2.29.1~ubuntu22.04-1614_amd64.deb	113002
+ubuntu-jammy/timescaledb-2-loader-postgresql-17_2.29.1~ubuntu22.04-1710_amd64.deb	122258
+ubuntu-jammy/timescaledb-2-loader-postgresql-18_2.29.1~ubuntu22.04-1804_amd64.deb	125622
+ubuntu-jammy/timescaledb-2-postgresql-16_2.29.1~ubuntu22.04-1614_amd64.deb	70398192
+ubuntu-jammy/timescaledb-2-postgresql-17_2.29.1~ubuntu22.04-1710_amd64.deb	58055674
+ubuntu-jammy/timescaledb-2-postgresql-18_2.29.1~ubuntu22.04-1804_amd64.deb	31854832
+ubuntu-jammy/timescaledb-tools_0.19.0~ubuntu22.04_amd64.deb	3313312
+ubuntu-noble/timescaledb-2-loader-postgresql-16_2.29.1~ubuntu24.04-1614_amd64.deb	105772
+ubuntu-noble/timescaledb-2-loader-postgresql-17_2.29.1~ubuntu24.04-1710_amd64.deb	114544
+ubuntu-noble/timescaledb-2-loader-postgresql-18_2.29.1~ubuntu24.04-1804_amd64.deb	116668
+ubuntu-noble/timescaledb-2-postgresql-16_2.29.1~ubuntu24.04-1614_amd64.deb	58949920
+ubuntu-noble/timescaledb-2-postgresql-17_2.29.1~ubuntu24.04-1710_amd64.deb	54591520
+ubuntu-noble/timescaledb-2-postgresql-18_2.29.1~ubuntu24.04-1804_amd64.deb	30130962
+ubuntu-noble/timescaledb-tools_0.19.0~ubuntu24.04_amd64.deb	3293956
