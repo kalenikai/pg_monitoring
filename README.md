@@ -1,1 +1,56 @@
 # pg_monitoring
+
+Live PostgreSQL session metrics from **`pg_stat_activity`**.
+
+`pg_stat_activity` is a point-in-time view of every backend process. Use it for
+connection capacity, current query state, wait events, lock waits, idle-in-transaction
+sessions, and vacuum-horizon holders. It is not a historical statement log; sample
+it on a timer if you need trends.
+
+## Quick start
+
+```bash
+psql -d your_database -f sql/pg_stat_activity_metrics.sql
+```
+
+That creates a `monitoring` schema with views, snapshot tables, and
+`monitoring.capture_activity_snapshot()`.
+
+Ad-hoc checks (no install required):
+
+```bash
+psql -d your_database -f sql/queries/overview.sql
+psql -d your_database -f sql/queries/long_running_queries.sql
+```
+
+Verify a connection can read the view:
+
+```bash
+DATABASE_URL=postgres://monitoring@localhost:5432/your_database \
+  ./scripts/check_pg_stat_activity.sh
+```
+
+Full guide: [`docs/pg_stat_activity.md`](docs/pg_stat_activity.md).
+
+## What's included
+
+| Path | Purpose |
+|------|---------|
+| [`docs/pg_stat_activity.md`](docs/pg_stat_activity.md) | How to read states, waits, and ages |
+| [`sql/pg_stat_activity_metrics.sql`](sql/pg_stat_activity_metrics.sql) | `monitoring.*` views, gauges, and snapshots |
+| [`sql/queries/`](sql/queries/) | Standalone diagnostic queries |
+| [`scripts/check_pg_stat_activity.sh`](scripts/check_pg_stat_activity.sh) | Connection and sample-metric check |
+
+## Metric cheat sheet
+
+| Goal | Look at |
+|------|---------|
+| Connection pressure | `client_backends` vs `max_connections` |
+| Pool leak / too many idle | `idle` by `application_name` |
+| Stuck app transactions | `idle in transaction` age |
+| Slow SQL right now | `state = 'active'` ordered by `query_age` |
+| Blocking | `monitoring.blocking_activity` / `wait_event_type = 'Lock'` |
+| Why a query is not moving | `wait_event_type` + `wait_event` |
+| Vacuum not cleaning | oldest `backend_xmin` / open `xact_start` |
+
+Recommended scrape interval for gauges: 5–15 seconds.
