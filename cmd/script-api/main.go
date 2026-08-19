@@ -1,5 +1,5 @@
 // script-api is a small Linux HTTP service that runs allowlisted bash scripts
-// and serves allowlisted *.go source files via a REST API.
+// and serves allowlisted *.go / *.gz files via a REST API.
 package main
 
 import (
@@ -31,11 +31,13 @@ type config struct {
 	listenAddr    string
 	scriptDir     string
 	goDir         string
+	gzDir         string
 	apiToken      string
 	timeout       time.Duration
 	maxConcurrent int
 	maxOutput     int64
 	maxGoBytes    int64
+	maxGzBytes    int64
 }
 
 type server struct {
@@ -75,6 +77,11 @@ type goFileResponse struct {
 	Content string `json:"content"`
 }
 
+type gzFileInfo struct {
+	Name string `json:"name"`
+	Size int64  `json:"size_bytes"`
+}
+
 type errorResponse struct {
 	Error string `json:"error"`
 }
@@ -97,18 +104,26 @@ func main() {
 	mux.HandleFunc("POST /scripts/{name}/run", s.requireAuth(s.handleRunScript))
 	mux.HandleFunc("GET /go", s.requireAuth(s.handleListGoFiles))
 	mux.HandleFunc("GET /go/{name}", s.requireAuth(s.handleGetGoFile))
+	mux.HandleFunc("GET /gz", s.requireAuth(s.handleListGzFiles))
+	mux.HandleFunc("GET /gz/{name}", s.requireAuth(s.handleGetGzFile))
+
+	writeTimeout := cfg.timeout + 10*time.Second
+	if writeTimeout < 10*time.Minute {
+		// Allow slow copies of large .gz archives over the wire.
+		writeTimeout = 10 * time.Minute
+	}
 
 	srv := &http.Server{
 		Addr:              cfg.listenAddr,
 		Handler:           s.logRequests(mux),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      cfg.timeout + 10*time.Second,
+		WriteTimeout:      writeTimeout,
 		IdleTimeout:       60 * time.Second,
 	}
 
-	s.logger.Printf("script-api listening on %s (script_dir=%s go_dir=%s timeout=%s)",
-		cfg.listenAddr, cfg.scriptDir, cfg.goDir, cfg.timeout)
+	s.logger.Printf("script-api listening on %s (script_dir=%s go_dir=%s gz_dir=%s timeout=%s)",
+		cfg.listenAddr, cfg.scriptDir, cfg.goDir, cfg.gzDir, cfg.timeout)
 
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatalf("listen: %v", err)
@@ -121,6 +136,10 @@ func loadConfig() (config, error) {
 		return config{}, err
 	}
 	goDir, err := requireDir("GO_DIR", "./cmd/script-api")
+	if err != nil {
+		return config{}, err
+	}
+	gzDir, err := requireDir("GZ_DIR", "./gz")
 	if err != nil {
 		return config{}, err
 	}
@@ -145,6 +164,11 @@ func loadConfig() (config, error) {
 		return config{}, fmt.Errorf("MAX_GO_FILE_BYTES must be >= 1024")
 	}
 
+	maxGzBytes, err := strconv.ParseInt(envOr("MAX_GZ_FILE_BYTES", "536870912"), 10, 64)
+	if err != nil || maxGzBytes < 1024 {
+		return config{}, fmt.Errorf("MAX_GZ_FILE_BYTES must be >= 1024")
+	}
+
 	token := os.Getenv("API_TOKEN")
 	if token == "" {
 		return config{}, errors.New("API_TOKEN is required")
@@ -161,11 +185,13 @@ func loadConfig() (config, error) {
 		listenAddr:    listen,
 		scriptDir:     scriptDir,
 		goDir:         goDir,
+		gzDir:         gzDir,
 		apiToken:      token,
 		timeout:       time.Duration(timeoutSec) * time.Second,
 		maxConcurrent: maxConcurrent,
 		maxOutput:     maxOutput,
 		maxGoBytes:    maxGoBytes,
+		maxGzBytes:    maxGzBytes,
 	}, nil
 }
 
@@ -337,6 +363,73 @@ func (s *server) handleGetGoFile(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *server) handleListGzFiles(w http.ResponseWriter, _ *http.Request) {
+	entries, err := os.ReadDir(s.cfg.gzDir)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "failed to list gz files"})
+		return
+	}
+
+	out := make([]gzFileInfo, 0)
+	for _, e := range entries {
+		if e.IsDir() || !fileNameRe.MatchString(e.Name()) || !strings.HasSuffix(e.Name(), ".gz") {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		out = append(out, gzFileInfo{Name: e.Name(), Size: info.Size()})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	writeJSON(w, http.StatusOK, map[string]any{"files": out})
+}
+
+// handleGetGzFile copies an allowlisted *.gz file from GZ_DIR to the HTTP response
+// as a binary download (application/gzip).
+func (s *server) handleGetGzFile(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	path, err := resolveSafeFile(s.cfg.gzDir, name, ".gz")
+	if err != nil {
+		status := http.StatusBadRequest
+		if strings.Contains(err.Error(), "not found") {
+			status = http.StatusNotFound
+		}
+		writeJSON(w, status, errorResponse{Error: err.Error()})
+		return
+	}
+
+	info, err := os.Stat(path)
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, errorResponse{Error: fmt.Sprintf("gz file %q not found", name)})
+		return
+	}
+	if info.Size() > s.cfg.maxGzBytes {
+		writeJSON(w, http.StatusRequestEntityTooLarge, errorResponse{
+			Error: fmt.Sprintf("gz file exceeds MAX_GZ_FILE_BYTES (%d)", s.cfg.maxGzBytes),
+		})
+		return
+	}
+
+	f, err := os.Open(path)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "failed to read gz file"})
+		return
+	}
+	defer f.Close()
+
+	w.Header().Set("Content-Type", "application/gzip")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, name))
+	w.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+
+	limited := io.LimitReader(f, s.cfg.maxGzBytes)
+	if _, err := io.Copy(w, limited); err != nil {
+		s.logger.Printf("gz copy %s: %v", name, err)
+	}
+}
+
 func (s *server) handleRunScript(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	scriptPath, err := s.resolveScript(name)
@@ -406,6 +499,8 @@ func resolveSafeFile(dir, name, suffix string) (string, error) {
 		kind = "script"
 	case ".go":
 		kind = "go file"
+	case ".gz":
+		kind = "gz file"
 	}
 
 	if !fileNameRe.MatchString(name) || !strings.HasSuffix(name, suffix) {
