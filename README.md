@@ -40,6 +40,23 @@ Full guide: [`docs/pg_stat_activity.md`](docs/pg_stat_activity.md).
 | [`sql/pg_stat_activity_metrics.sql`](sql/pg_stat_activity_metrics.sql) | `monitoring.*` views, gauges, and snapshots |
 | [`sql/queries/`](sql/queries/) | Standalone diagnostic queries |
 | [`scripts/check_pg_stat_activity.sh`](scripts/check_pg_stat_activity.sh) | Connection and sample-metric check |
+| [`cmd/script-api/`](cmd/script-api/) | Linux REST API that runs allowlisted bash scripts |
+| [`docs/script-api.md`](docs/script-api.md) | script-api build, API, and security notes |
+
+## script-api (REST → bash)
+
+Small Go service for Linux: authenticated HTTP requests run `.sh` files from a configured
+directory (no arbitrary shell). Quick start:
+
+```bash
+go build -o bin/script-api ./cmd/script-api
+export API_TOKEN="$(openssl rand -hex 24)" SCRIPT_DIR="$PWD/scripts/examples"
+./bin/script-api
+# curl -H "Authorization: Bearer $API_TOKEN" -d '{"args":["x"]}' \
+#   http://127.0.0.1:8080/scripts/echo.sh/run
+```
+
+Full guide: [`docs/script-api.md`](docs/script-api.md).
 
 ## Metric cheat sheet
 

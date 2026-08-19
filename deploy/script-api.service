@@ -1,0 +1,21 @@
+[Unit]
+Description=script-api — REST gateway for allowlisted bash scripts
+After=network.target
+
+[Service]
+Type=simple
+User=scriptapi
+Group=scriptapi
+WorkingDirectory=/opt/script-api
+EnvironmentFile=-/etc/script-api/env
+ExecStart=/opt/script-api/script-api
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/opt/script-api/scripts
+
+[Install]
+WantedBy=multi-user.target
