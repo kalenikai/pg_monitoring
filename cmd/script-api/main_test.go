@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -21,6 +22,91 @@ func TestResolveScriptRejectsTraversal(t *testing.T) {
 	if _, err := s.resolveScript("evil.sh/../../x"); err == nil {
 		t.Fatal("expected bad name rejection")
 	}
+}
+
+func TestGetGoFile(t *testing.T) {
+	dir := t.TempDir()
+	content := "package demo\n\nfunc Hello() string { return \"hi\" }\n"
+	if err := os.WriteFile(filepath.Join(dir, "demo.go"), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ignore.txt"), []byte("nope"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	s := &server{
+		cfg: config{
+			goDir:      dir,
+			apiToken:   "secret-token",
+			maxGoBytes: 1 << 20,
+		},
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /go", s.requireAuth(s.handleListGoFiles))
+	mux.HandleFunc("GET /go/{name}", s.requireAuth(s.handleGetGoFile))
+
+	t.Run("list", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/go", nil)
+		req.Header.Set("Authorization", "Bearer secret-token")
+		rr := httptest.NewRecorder()
+		mux.ServeHTTP(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("got %d body=%s", rr.Code, rr.Body.String())
+		}
+		if !strings.Contains(rr.Body.String(), `"demo.go"`) {
+			t.Fatalf("expected demo.go in list: %s", rr.Body.String())
+		}
+		if strings.Contains(rr.Body.String(), "ignore.txt") {
+			t.Fatalf("txt files should not be listed: %s", rr.Body.String())
+		}
+	})
+
+	t.Run("get", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/go/demo.go", nil)
+		req.Header.Set("Authorization", "Bearer secret-token")
+		rr := httptest.NewRecorder()
+		mux.ServeHTTP(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("got %d body=%s", rr.Code, rr.Body.String())
+		}
+		var resp goFileResponse
+		if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
+			t.Fatal(err)
+		}
+		if resp.Name != "demo.go" || resp.Content != content {
+			t.Fatalf("unexpected response: %+v", resp)
+		}
+	})
+
+	t.Run("traversal", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/go/../demo.go", nil)
+		req.Header.Set("Authorization", "Bearer secret-token")
+		rr := httptest.NewRecorder()
+		mux.ServeHTTP(rr, req)
+		if rr.Code == http.StatusOK {
+			t.Fatalf("expected rejection, got %d", rr.Code)
+		}
+	})
+
+	t.Run("missing", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/go/missing.go", nil)
+		req.Header.Set("Authorization", "Bearer secret-token")
+		rr := httptest.NewRecorder()
+		mux.ServeHTTP(rr, req)
+		if rr.Code != http.StatusNotFound {
+			t.Fatalf("got %d", rr.Code)
+		}
+	})
+
+	t.Run("unauthorized", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/go/demo.go", nil)
+		rr := httptest.NewRecorder()
+		mux.ServeHTTP(rr, req)
+		if rr.Code != http.StatusUnauthorized {
+			t.Fatalf("got %d", rr.Code)
+		}
+	})
 }
 
 func TestRunScriptHappyPath(t *testing.T) {

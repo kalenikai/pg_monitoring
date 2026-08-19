@@ -45,15 +45,17 @@ Full guide: [`docs/pg_stat_activity.md`](docs/pg_stat_activity.md).
 
 ## script-api (REST → bash)
 
-Small Go service for Linux: authenticated HTTP requests run `.sh` files from a configured
-directory (no arbitrary shell). Quick start:
+Small Go service for Linux: authenticated HTTP requests run `.sh` files and fetch
+`*.go` sources from configured directories (no arbitrary shell/paths). Quick start:
 
 ```bash
 go build -o bin/script-api ./cmd/script-api
-export API_TOKEN="$(openssl rand -hex 24)" SCRIPT_DIR="$PWD/scripts/examples"
+export API_TOKEN="$(openssl rand -hex 24)" \
+  SCRIPT_DIR="$PWD/scripts/examples" GO_DIR="$PWD/cmd/script-api"
 ./bin/script-api
 # curl -H "Authorization: Bearer $API_TOKEN" -d '{"args":["x"]}' \
 #   http://127.0.0.1:8080/scripts/echo.sh/run
+# curl -H "Authorization: Bearer $API_TOKEN" http://127.0.0.1:8080/go/main.go
 ```
 
 Full guide: [`docs/script-api.md`](docs/script-api.md).

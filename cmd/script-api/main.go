@@ -1,5 +1,5 @@
 // script-api is a small Linux HTTP service that runs allowlisted bash scripts
-// via a REST API. Only files under SCRIPT_DIR with safe names are executable.
+// and serves allowlisted *.go source files via a REST API.
 package main
 
 import (
@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -23,15 +24,18 @@ import (
 	"time"
 )
 
-var scriptNameRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`)
+var fileNameRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`)
+var envKeyRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
 
 type config struct {
 	listenAddr    string
 	scriptDir     string
+	goDir         string
 	apiToken      string
 	timeout       time.Duration
 	maxConcurrent int
 	maxOutput     int64
+	maxGoBytes    int64
 }
 
 type server struct {
@@ -60,6 +64,17 @@ type scriptInfo struct {
 	Size       int64  `json:"size_bytes"`
 }
 
+type goFileInfo struct {
+	Name string `json:"name"`
+	Size int64  `json:"size_bytes"`
+}
+
+type goFileResponse struct {
+	Name    string `json:"name"`
+	Size    int64  `json:"size_bytes"`
+	Content string `json:"content"`
+}
+
 type errorResponse struct {
 	Error string `json:"error"`
 }
@@ -80,6 +95,8 @@ func main() {
 	mux.HandleFunc("GET /health", s.handleHealth)
 	mux.HandleFunc("GET /scripts", s.requireAuth(s.handleListScripts))
 	mux.HandleFunc("POST /scripts/{name}/run", s.requireAuth(s.handleRunScript))
+	mux.HandleFunc("GET /go", s.requireAuth(s.handleListGoFiles))
+	mux.HandleFunc("GET /go/{name}", s.requireAuth(s.handleGetGoFile))
 
 	srv := &http.Server{
 		Addr:              cfg.listenAddr,
@@ -90,8 +107,8 @@ func main() {
 		IdleTimeout:       60 * time.Second,
 	}
 
-	s.logger.Printf("script-api listening on %s (script_dir=%s timeout=%s)",
-		cfg.listenAddr, cfg.scriptDir, cfg.timeout)
+	s.logger.Printf("script-api listening on %s (script_dir=%s go_dir=%s timeout=%s)",
+		cfg.listenAddr, cfg.scriptDir, cfg.goDir, cfg.timeout)
 
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatalf("listen: %v", err)
@@ -99,17 +116,13 @@ func main() {
 }
 
 func loadConfig() (config, error) {
-	scriptDir := envOr("SCRIPT_DIR", "./scripts")
-	abs, err := filepath.Abs(scriptDir)
+	scriptDir, err := requireDir("SCRIPT_DIR", "./scripts")
 	if err != nil {
-		return config{}, fmt.Errorf("SCRIPT_DIR: %w", err)
+		return config{}, err
 	}
-	info, err := os.Stat(abs)
+	goDir, err := requireDir("GO_DIR", "./cmd/script-api")
 	if err != nil {
-		return config{}, fmt.Errorf("SCRIPT_DIR %q: %w", abs, err)
-	}
-	if !info.IsDir() {
-		return config{}, fmt.Errorf("SCRIPT_DIR %q is not a directory", abs)
+		return config{}, err
 	}
 
 	timeoutSec, err := strconv.Atoi(envOr("SCRIPT_TIMEOUT_SEC", "60"))
@@ -127,6 +140,11 @@ func loadConfig() (config, error) {
 		return config{}, fmt.Errorf("MAX_OUTPUT_BYTES must be >= 1024")
 	}
 
+	maxGoBytes, err := strconv.ParseInt(envOr("MAX_GO_FILE_BYTES", "1048576"), 10, 64)
+	if err != nil || maxGoBytes < 1024 {
+		return config{}, fmt.Errorf("MAX_GO_FILE_BYTES must be >= 1024")
+	}
+
 	token := os.Getenv("API_TOKEN")
 	if token == "" {
 		return config{}, errors.New("API_TOKEN is required")
@@ -141,12 +159,29 @@ func loadConfig() (config, error) {
 
 	return config{
 		listenAddr:    listen,
-		scriptDir:     abs,
+		scriptDir:     scriptDir,
+		goDir:         goDir,
 		apiToken:      token,
 		timeout:       time.Duration(timeoutSec) * time.Second,
 		maxConcurrent: maxConcurrent,
 		maxOutput:     maxOutput,
+		maxGoBytes:    maxGoBytes,
 	}, nil
+}
+
+func requireDir(envKey, fallback string) (string, error) {
+	abs, err := filepath.Abs(envOr(envKey, fallback))
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", envKey, err)
+	}
+	info, err := os.Stat(abs)
+	if err != nil {
+		return "", fmt.Errorf("%s %q: %w", envKey, abs, err)
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("%s %q is not a directory", envKey, abs)
+	}
+	return abs, nil
 }
 
 func envOr(key, fallback string) string {
@@ -208,7 +243,7 @@ func (s *server) handleListScripts(w http.ResponseWriter, _ *http.Request) {
 
 	out := make([]scriptInfo, 0)
 	for _, e := range entries {
-		if e.IsDir() || !scriptNameRe.MatchString(e.Name()) {
+		if e.IsDir() || !fileNameRe.MatchString(e.Name()) {
 			continue
 		}
 		if !strings.HasSuffix(e.Name(), ".sh") {
@@ -227,6 +262,79 @@ func (s *server) handleListScripts(w http.ResponseWriter, _ *http.Request) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	writeJSON(w, http.StatusOK, map[string]any{"scripts": out})
+}
+
+func (s *server) handleListGoFiles(w http.ResponseWriter, _ *http.Request) {
+	entries, err := os.ReadDir(s.cfg.goDir)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "failed to list go files"})
+		return
+	}
+
+	out := make([]goFileInfo, 0)
+	for _, e := range entries {
+		if e.IsDir() || !fileNameRe.MatchString(e.Name()) || !strings.HasSuffix(e.Name(), ".go") {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		out = append(out, goFileInfo{Name: e.Name(), Size: info.Size()})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	writeJSON(w, http.StatusOK, map[string]any{"files": out})
+}
+
+func (s *server) handleGetGoFile(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	path, err := resolveSafeFile(s.cfg.goDir, name, ".go")
+	if err != nil {
+		status := http.StatusBadRequest
+		if strings.Contains(err.Error(), "not found") {
+			status = http.StatusNotFound
+		}
+		writeJSON(w, status, errorResponse{Error: err.Error()})
+		return
+	}
+
+	info, err := os.Stat(path)
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, errorResponse{Error: fmt.Sprintf("go file %q not found", name)})
+		return
+	}
+	if info.Size() > s.cfg.maxGoBytes {
+		writeJSON(w, http.StatusRequestEntityTooLarge, errorResponse{
+			Error: fmt.Sprintf("go file exceeds MAX_GO_FILE_BYTES (%d)", s.cfg.maxGoBytes),
+		})
+		return
+	}
+
+	f, err := os.Open(path)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "failed to read go file"})
+		return
+	}
+	defer f.Close()
+
+	limited := io.LimitReader(f, s.cfg.maxGoBytes+1)
+	data, err := io.ReadAll(limited)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "failed to read go file"})
+		return
+	}
+	if int64(len(data)) > s.cfg.maxGoBytes {
+		writeJSON(w, http.StatusRequestEntityTooLarge, errorResponse{
+			Error: fmt.Sprintf("go file exceeds MAX_GO_FILE_BYTES (%d)", s.cfg.maxGoBytes),
+		})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, goFileResponse{
+		Name:    name,
+		Size:    int64(len(data)),
+		Content: string(data),
+	})
 }
 
 func (s *server) handleRunScript(w http.ResponseWriter, r *http.Request) {
@@ -275,35 +383,57 @@ func (s *server) handleRunScript(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) resolveScript(name string) (string, error) {
-	if !scriptNameRe.MatchString(name) || !strings.HasSuffix(name, ".sh") {
-		return "", errors.New("invalid script name; use a .sh file with [A-Za-z0-9._-] only")
-	}
-	if strings.Contains(name, "/") || strings.Contains(name, `\`) {
-		return "", errors.New("invalid script name")
-	}
-
-	full := filepath.Join(s.cfg.scriptDir, name)
-	resolved, err := filepath.EvalSymlinks(full)
+	resolved, err := resolveSafeFile(s.cfg.scriptDir, name, ".sh")
 	if err != nil {
-		if os.IsNotExist(err) {
-			return "", fmt.Errorf("script %q not found", name)
-		}
-		return "", errors.New("script not accessible")
+		return "", err
 	}
-	dirResolved, err := filepath.EvalSymlinks(s.cfg.scriptDir)
-	if err != nil {
-		return "", errors.New("script directory not accessible")
-	}
-	if resolved != filepath.Join(dirResolved, filepath.Base(resolved)) {
-		return "", errors.New("script must live directly under SCRIPT_DIR")
-	}
-
 	info, err := os.Stat(resolved)
 	if err != nil || info.IsDir() {
 		return "", fmt.Errorf("script %q not found", name)
 	}
 	if info.Mode()&0111 == 0 {
 		return "", fmt.Errorf("script %q is not executable", name)
+	}
+	return resolved, nil
+}
+
+// resolveSafeFile returns an absolute path for name under dir if it is a regular
+// file living directly in dir (no traversal, no subdirs) with the given suffix.
+func resolveSafeFile(dir, name, suffix string) (string, error) {
+	kind := "file"
+	switch suffix {
+	case ".sh":
+		kind = "script"
+	case ".go":
+		kind = "go file"
+	}
+
+	if !fileNameRe.MatchString(name) || !strings.HasSuffix(name, suffix) {
+		return "", fmt.Errorf("invalid %s name; use a %s file with [A-Za-z0-9._-] only", kind, suffix)
+	}
+	if strings.Contains(name, "/") || strings.Contains(name, `\`) {
+		return "", fmt.Errorf("invalid %s name", kind)
+	}
+
+	full := filepath.Join(dir, name)
+	resolved, err := filepath.EvalSymlinks(full)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "", fmt.Errorf("%s %q not found", kind, name)
+		}
+		return "", fmt.Errorf("%s not accessible", kind)
+	}
+	dirResolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", errors.New("directory not accessible")
+	}
+	if resolved != filepath.Join(dirResolved, filepath.Base(resolved)) {
+		return "", fmt.Errorf("%s must live directly under the configured directory", kind)
+	}
+
+	info, err := os.Stat(resolved)
+	if err != nil || info.IsDir() {
+		return "", fmt.Errorf("%s %q not found", kind, name)
 	}
 	return resolved, nil
 }
@@ -324,7 +454,7 @@ func validateRunRequest(req runRequest) error {
 		return errors.New("at most 32 env vars allowed")
 	}
 	for k, v := range req.Env {
-		if !regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`).MatchString(k) {
+		if !envKeyRe.MatchString(k) {
 			return fmt.Errorf("invalid env key %q", k)
 		}
 		if strings.HasPrefix(k, "BASH") || k == "PATH" || k == "LD_PRELOAD" || k == "LD_LIBRARY_PATH" || k == "IFS" || k == "HOME" || k == "SHELL" {
