@@ -3,6 +3,7 @@
 -- Usage:
 --   psql -d your_database -f sql/health_score.sql
 --
+-- Formulas: docs/health_score_formulas.md
 -- Compatible with PostgreSQL 13+. No extensions required.
 -- Grant pg_monitor so a monitoring role can see other backends and stats.
 

@@ -1,4 +1,5 @@
 -- Standalone health-score overview (no monitoring schema required).
+-- Formulas match docs/health_score_formulas.md and sql/health_score.sql.
 -- Usage: psql -d your_database -f sql/queries/health/overview.sql
 
 WITH conn AS (
@@ -16,12 +17,7 @@ WITH conn AS (
         )), 0) AS longest_active_query_seconds,
         COALESCE(EXTRACT(EPOCH FROM max(now() - xact_start) FILTER (
             WHERE xact_start IS NOT NULL
-        )), 0) AS oldest_transaction_seconds,
-        (
-            SELECT count(*)
-            FROM pg_stat_activity a
-            WHERE cardinality(pg_blocking_pids(a.pid)) > 0
-        ) AS blocked_backends
+        )), 0) AS oldest_transaction_seconds
     FROM pg_stat_activity
 ),
 db AS (
@@ -41,6 +37,10 @@ db AS (
 ),
 tables AS (
     SELECT
+        count(*) FILTER (
+            WHERE n_live_tup + n_dead_tup > 1000
+              AND n_dead_tup::numeric / NULLIF(n_live_tup + n_dead_tup, 0) > 0.10
+        ) AS tables_dead_gt_10pct,
         count(*) FILTER (
             WHERE n_live_tup + n_dead_tup > 1000
               AND n_dead_tup::numeric / NULLIF(n_live_tup + n_dead_tup, 0) > 0.20
@@ -64,7 +64,8 @@ tables AS (
 repl AS (
     SELECT
         count(*) AS replica_count,
-        COALESCE(max(EXTRACT(EPOCH FROM COALESCE(replay_lag, write_lag, flush_lag))), 0) AS max_replay_lag_seconds
+        COALESCE(max(EXTRACT(EPOCH FROM COALESCE(replay_lag, write_lag, flush_lag))), 0) AS max_replay_lag_seconds,
+        COALESCE(max(pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn)), 0) AS max_replay_lag_bytes
     FROM pg_stat_replication
 ),
 horizon AS (
@@ -79,8 +80,26 @@ bgwriter AS (
         CASE
             WHEN checkpoints_timed + checkpoints_req = 0 THEN 0
             ELSE round(100.0 * checkpoints_req::numeric / (checkpoints_timed + checkpoints_req), 2)
-        END AS checkpoint_req_pct
+        END AS checkpoint_req_pct,
+        CASE
+            WHEN buffers_checkpoint + buffers_clean + buffers_backend = 0 THEN NULL
+            ELSE round(
+                100.0 * buffers_backend::numeric
+                    / (buffers_checkpoint + buffers_clean + buffers_backend),
+                2
+            )
+        END AS backend_written_buffers_pct
     FROM pg_stat_bgwriter
+),
+locks AS (
+    SELECT
+        count(*) FILTER (WHERE NOT granted) AS ungranted_locks,
+        (
+            SELECT count(*)
+            FROM pg_stat_activity a
+            WHERE cardinality(pg_blocking_pids(a.pid)) > 0
+        ) AS blocked_backends
+    FROM pg_locks
 ),
 signals AS (
     SELECT
@@ -90,20 +109,24 @@ signals AS (
         c.longest_active_query_seconds,
         c.oldest_transaction_seconds,
         c.waiting_on_lock,
-        c.blocked_backends,
+        l.blocked_backends,
+        l.ungranted_locks,
         d.cache_hit_pct,
         d.commit_pct,
         d.temp_files,
         d.deadlocks,
+        t.tables_dead_gt_10pct,
         t.tables_dead_gt_20pct,
         round(t.max_dead_row_pct, 2) AS max_dead_row_pct,
         t.tables_never_vacuumed_with_dead,
         t.tables_stale_vacuum_with_dead,
         r.replica_count,
         round(r.max_replay_lag_seconds::numeric, 2) AS max_replay_lag_seconds,
+        r.max_replay_lag_bytes,
         round(100.0 * h.max_datfrozenxid_age::numeric / NULLIF(h.freeze_max_age, 0), 2) AS xid_age_pct,
-        b.checkpoint_req_pct
-    FROM conn c, db d, tables t, repl r, horizon h, bgwriter b
+        b.checkpoint_req_pct,
+        b.backend_written_buffers_pct
+    FROM conn c, db d, tables t, repl r, horizon h, bgwriter b, locks l
 ),
 categories AS (
     SELECT * FROM (
@@ -143,6 +166,7 @@ categories AS (
         UNION ALL
         SELECT 'storage', 0.15,
             GREATEST(0, 100
+                - LEAST(30, tables_dead_gt_10pct * 4)
                 - LEAST(40, tables_dead_gt_20pct * 8)
                 - CASE WHEN max_dead_row_pct < 10 THEN 0
                        WHEN max_dead_row_pct < 20 THEN (max_dead_row_pct - 10)
@@ -159,6 +183,10 @@ categories AS (
                             WHEN max_replay_lag_seconds < 30 THEN 20 + (max_replay_lag_seconds - 5) * 2
                             WHEN max_replay_lag_seconds < 300 THEN 70 + LEAST(20, (max_replay_lag_seconds - 30) * 0.1)
                             ELSE 95 END
+                     - CASE WHEN max_replay_lag_bytes < 1048576 THEN 0
+                            WHEN max_replay_lag_bytes < 10485760 THEN 5
+                            WHEN max_replay_lag_bytes < 104857600 THEN 15
+                            ELSE 25 END
                  ) END
         FROM signals
         UNION ALL
@@ -189,6 +217,10 @@ categories AS (
                        WHEN checkpoint_req_pct < 10 THEN (checkpoint_req_pct - 5) * 2
                        WHEN checkpoint_req_pct < 25 THEN 10 + (checkpoint_req_pct - 10) * 2
                        ELSE 40 + LEAST(30, (checkpoint_req_pct - 25) * 1.5) END
+                - CASE WHEN COALESCE(backend_written_buffers_pct, 0) < 5 THEN 0
+                       WHEN backend_written_buffers_pct < 10 THEN (backend_written_buffers_pct - 5) * 2
+                       WHEN backend_written_buffers_pct < 25 THEN 10 + (backend_written_buffers_pct - 10)
+                       ELSE 25 + LEAST(25, (backend_written_buffers_pct - 25) * 0.5) END
             )
         FROM signals
         UNION ALL
@@ -196,6 +228,7 @@ categories AS (
             GREATEST(0, 100
                 - LEAST(50, blocked_backends * 15)
                 - LEAST(30, waiting_on_lock * 10)
+                - LEAST(20, ungranted_locks * 2)
             )
         FROM signals
     ) c
@@ -219,8 +252,10 @@ SELECT
     s.max_dead_row_pct,
     s.xid_age_pct,
     s.checkpoint_req_pct,
+    s.backend_written_buffers_pct,
     s.blocked_backends,
     s.replica_count,
-    s.max_replay_lag_seconds
+    s.max_replay_lag_seconds,
+    s.max_replay_lag_bytes
 FROM agg a
 CROSS JOIN signals s;

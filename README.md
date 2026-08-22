@@ -32,6 +32,7 @@ Full guide: [`docs/health_score.md`](docs/health_score.md).
 | Path | Purpose |
 |------|---------|
 | [`docs/health_score.md`](docs/health_score.md) | Scoring model, privileges, ops notes |
+| [`docs/health_score_formulas.md`](docs/health_score_formulas.md) | Exact penalty formulas and signal math |
 | [`sql/health_score.sql`](sql/health_score.sql) | `monitoring.*` views, gauges, snapshots |
 | [`sql/queries/health/`](sql/queries/health/) | Standalone / post-install diagnostic queries |
 | [`scripts/check_health_score.sh`](scripts/check_health_score.sh) | Install + sample scorecard |

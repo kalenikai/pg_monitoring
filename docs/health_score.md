@@ -32,6 +32,14 @@ DATABASE_URL=postgres://monitoring@localhost:5432/your_database \
 Each category starts at 100 and receives continuous penalties from signals.
 The overall score is the weighted average of category scores.
 
+\[
+\text{health\_score}
+=
+\operatorname{round}\!\left(
+\frac{\sum_c \text{score}_c \cdot \text{weight}_c}{\sum_c \text{weight}_c},\; 2
+\right)
+\]
+
 | Category | Weight | Main signals |
 |----------|--------|--------------|
 | `connections` | 0.15 | Client backends vs non-superuser limit, idle-in-transaction age, long active queries |
@@ -52,6 +60,9 @@ Status bands:
 | ≥ 60 | fair |
 | ≥ 40 | poor |
 | < 40 | critical |
+
+Full piecewise penalty formulas, signal definitions, and a worked example:
+[`docs/health_score_formulas.md`](health_score_formulas.md).
 
 Interpret the overall score as a triage aid, not a substitute for alerting on
 hard failures (disk full, replication broken, wraparound imminent). When the
